@@ -32,8 +32,7 @@ handle_immersion_migrate <- function(filepath) {
 
     header_result <- parse_migratetech_header(filepath)
 
-    file <- file[, c(1, which(header_result$data_header_vector == "Wets"))]
-
+    file <- file[, c(1, grep("wet", tolower(header_result$data_header_vector), fixed = TRUE))]
     colnames(file) <- c("V1", "V2")
 
     # date format

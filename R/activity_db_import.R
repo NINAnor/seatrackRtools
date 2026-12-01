@@ -6,6 +6,7 @@
 #' @param compare_file_to_db A boolean indicating whether to compare the files in the import directory to the records in the database to identify files that may need to be re-uploaded. As this can be heavy, this defaults to FALSE.
 #' @param min_date A string representing the minimum modification date for files to be considered, in the format "YYYY-MM-DD". Defaults to "2000-01-01". Strongly reccomended when compare_file_to_db is TRUE to avoid comparing a large number of files that have not been modified recently.
 #' @param selected_files An optional vector of specific filenames to filter the files in the import directory. If provided, only files matching these names will be considered for processing.
+#' @param use_selected_file_ext A boolean indicating whether to use the file extensions of the selected files when filtering the files in the import directory. If TRUE, only files with matching extensions will be considered. If FALSE, the extensions will be ignored when filtering.
 #' @return A list containing the following elements:
 #' - file_info: A dataframe containing information about the available files in the import directory, including full path, logger ID, year downloaded, model, ID year, extension, and filename.
 #' - missing_sessions: A tibble summarizing the missing sessions in the database based on the available files in the import directory, including logger ID, year downloaded, and model.
@@ -14,7 +15,7 @@
 #' - missing_files: A list of dataframes for each recording type, containing information about the files that are expected to be in the database but are missing from both the database and the import directory, including session ID and filename.
 #' @export
 #' @concept activity_db_import
-get_activity_db_sessions <- function(recording_types, import_directory = file.path(the$sea_track_folder, "Database\\Imports_Logger data\\Raw logger data\\ALL"), compare_file_to_db = FALSE, min_date = "2000-01-01", selected_files = NULL) {
+get_activity_db_sessions <- function(recording_types, import_directory = file.path(the$sea_track_folder, "Database\\Imports_Logger data\\Raw logger data\\ALL"), compare_file_to_db = FALSE, min_date = "2000-01-01", selected_files = NULL, use_selected_file_ext = TRUE) {
     all_formats <- sapply(recording_types, function(recording_type) {
         if (length(recording_type$extensions) == 0) {
             return(NA)
@@ -32,12 +33,22 @@ get_activity_db_sessions <- function(recording_types, import_directory = file.pa
     log_info("Scan import directory for files...")
     all_files <- list.files(import_directory, pattern = all_formats_pattern, recursive = TRUE, full.names = TRUE)
     if (!is.null(selected_files)) {
-        names_only <- tools::file_path_sans_ext(basename(all_files))
-        selected_pattern <- paste(selected_files[!is.na(selected_files)], collapse = "|")
-        match_indices <- grep(selected_pattern, names_only)
+        names_only <- basename(all_files)
+        if (!use_selected_file_ext) {
+            names_only <- tools::file_path_sans_ext(names_only)
+        }
+        selected_names <- basename(selected_files[!is.na(selected_files)])
+        if (!use_selected_file_ext) {
+            selected_names <- tools::file_path_sans_ext(selected_names)
+        }
+        match_indices <- which(names_only %in% selected_names)
         if (length(match_indices) == 0) {
             log_info("No files found in import directory after filtering by name.")
-            return(list(file_info = data.frame(), missing_sessions = data.frame(), missing_raw_data_files = data.frame(), updated_raw_data_files = data.frame(), to_archive = data.frame()))
+            empty_recording_list <- sapply(recording_types, function(recording_type) {
+                return(data.frame())
+            })
+
+            return(list(file_info = data.frame(), missing_sessions = empty_recording_list, missing_raw_data_files = empty_recording_list, updated_raw_data_files = empty_recording_list, to_archive = empty_recording_list))
         }
         all_files <- all_files[match_indices]
     }
@@ -47,7 +58,7 @@ get_activity_db_sessions <- function(recording_types, import_directory = file.pa
 
     if (length(all_files) == 0) {
         log_info("No files found in import directory after filtering by date.")
-        return(list(file_info = data.frame(), missing_sessions = data.frame(), missing_raw_data_files = data.frame(), updated_raw_data_files = data.frame(), to_archive = data.frame()))
+        return(list(file_info = data.frame(), missing_sessions = empty_recording_list, missing_raw_data_files = empty_recording_list, updated_raw_data_files = empty_recording_list, to_archive = empty_recording_list))
     } else if (compare_file_to_db && length(all_files) > 5000) {
         log_warn(glue::glue("There are {length(all_files)} files in the import directory that have been modified after {min_date}. Comparing files to database records may take a long time."))
     }
@@ -189,20 +200,26 @@ get_activity_db_sessions <- function(recording_types, import_directory = file.pa
 #' @param compare_file_to_db A boolean indicating whether to compare the files in the import directory to the records in the database to identify files that may need to be re-uploaded. As this can be heavy, this defaults to FALSE.
 #' @param min_date A string representing the minimum modification date for files to be considered for upload, in the format "YYYY-MM-DD". Defaults to "2000-01-01". Strongly reccomended when compare_file_to_db is TRUE to avoid comparing a large number of files that have not been modified recently.
 #' @param selected_files An optional vector of specific filenames to filter the files in the import directory. If provided, only files matching these names will be considered for processing.
+#' @param use_selected_file_ext A boolean indicating whether to use the file extensions of the selected files when filtering the files in the import directory. If TRUE, only files with matching extensions will be considered. If FALSE, the extensions will be ignored when filtering.
 #' @return None. The function uploads the activity data to the SEATRACK database and logs the progress and any issues encountered during the process.
 #' @export
 #' @concept activity_db_import
-push_db_activity <- function(import_directory = file.path(the$sea_track_folder, "Database\\Imports_Logger data\\Raw logger data\\ALL"), compare_file_to_db = FALSE, min_date = "2000-01-01", selected_files = NULL) {
+push_db_activity <- function(import_directory = file.path(the$sea_track_folder, "Database\\Imports_Logger data\\Raw logger data\\ALL"), compare_file_to_db = FALSE, min_date = "2000-01-01", selected_files = NULL, use_selected_file_ext = TRUE) {
     recording_types <- list(
         accelerometer = list(table_name = "accelerometer_raw", process_function = NULL, extensions = c(), argname = "accelerationData"),
         activity = list(table_name = "activity_raw", process_function = load_immersion_data, extensions = c(".deg", ".act"), argname = "activityData"),
         light = list(table_name = "light_raw", process_function = load_light_data, extensions = c(".lux", ".lig"), argname = "lightData"), temperature = list(table_name = "temperature_raw", process_function = load_temperature_data, extensions = c(".sst", ".tem", ".deg"), argname = "temperatureData")
     )
 
-    available_files <- get_activity_db_sessions(recording_types = recording_types, compare_file_to_db = compare_file_to_db, min_date = min_date, selected_files = selected_files)
+    available_files <- get_activity_db_sessions(recording_types = recording_types, compare_file_to_db = compare_file_to_db, min_date = min_date, selected_files = selected_files, use_selected_file_ext = use_selected_file_ext)
     missing_raw_data_files <- available_files$missing_raw_data_files
     updated_raw_data_files <- available_files$updated_raw_data_files
     file_info <- available_files$file_info
+
+    if (nrow(file_info) == 0) {
+        log_warn("No files to handle.")
+        return(invisible())
+    }
 
     for (recording_type_name in names(recording_types)) {
         recording_type <- recording_types[[recording_type_name]]
@@ -216,7 +233,7 @@ push_db_activity <- function(import_directory = file.path(the$sea_track_folder, 
         recording_files <- dplyr::left_join(recording_files, file_info, by = "filename", suffix = c("", "y"))
         for (i in seq_len(n_files)) {
             log_info("Handling ", recording_type_name, " file ", i, " of ", n_files, ": ", recording_files$filename[i])
-            result <- handle_activity(recording_files[i, ], recording_type)
+            result <- handle_activity(recording_files[i, ], recording_type, archive_upload = FALSE)
         }
         if (!is.null(updated_raw_data_files)) {
             recording_files <- updated_raw_data_files[[recording_type_name]]
@@ -229,10 +246,11 @@ push_db_activity <- function(import_directory = file.path(the$sea_track_folder, 
             recording_files <- dplyr::left_join(recording_files, file_info, by = "filename", suffix = c("", "y"))
             for (i in seq_len(n_files)) {
                 log_info("Updating ", recording_type_name, " file ", i, " of ", n_files, ": ", recording_files$filename[i])
-                result <- handle_activity(recording_files[i, ], recording_type, remove_existing = TRUE)
+                result <- handle_activity(recording_files[i, ], recording_type, remove_existing = TRUE, archive_upload = FALSE)
             }
         }
     }
+
     log_info("Uploading missing/updated files to archive")
     # Upload missing files to archive
     archive_summary <- seatrackR::listFileArchive()
@@ -296,6 +314,7 @@ load_activity <- function(file_info, recording_type) {
 #' @param file_info A dataframe containing information about the file to be processed, including session_id, filename, deployment_date, retrieval_date, full_path, and extension.
 #' @param recording_type A list containing information about the recording type, including table_name, process_function, extensions, and argname.
 #' @param remove_existing A boolean indicating whether to remove existing data for the session_id from the database before uploading the new data. This can be useful if you want to replace existing data with updated data. Defaults to FALSE.
+#' @param archive_upload A boolean indicating whether to upload the raw file to the archive after successfully uploading the data to the database. Defaults to TRUE
 #' @return None. The function uploads the processed activity data to the SEATRACK database and logs the progress and any issues encountered during the process.
 #' @export
 #' @concept activity_db_import
@@ -305,7 +324,7 @@ load_activity <- function(file_info, recording_type) {
 #' 3. Uploads the clipped data to the SEATRACK database using the appropriate table based on the recording type
 #' 4. Logs the progress of the upload and any issues encountered during the process
 #' 5. If the upload is successful, it also uploads the raw file to the archive
-handle_activity <- function(file_info, recording_type, remove_existing = FALSE) {
+handle_activity <- function(file_info, recording_type, remove_existing = FALSE, archive_upload = TRUE) {
     log_trace(glue::glue("{file_info$filename} - begin handling."))
 
     clipped_activity_data <- load_activity(file_info, recording_type)
@@ -358,7 +377,7 @@ handle_activity <- function(file_info, recording_type, remove_existing = FALSE) 
         }
     )
 
-    if (db_upload_success) {
+    if (db_upload_success && archive_upload) {
         # Save raw file to archive
         tryCatch(
             {
