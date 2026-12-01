@@ -449,6 +449,7 @@ add_loggers_from_startup <- function(master_import, new_metadata, can_dummy_mode
     partner_logger_data_not_used$deployed <- TRUE # Bit of a hack?
 
     partner_logger_data <- rbind(partner_logger_data_deployed, partner_logger_data_retrieved, partner_logger_data_not_used)
+    partner_logger_data <- partner_logger_data[order(partner_logger_data$date), ]
 
     partner_logger_ids <- unique(partner_logger_data$logger_id)
 
@@ -468,9 +469,9 @@ add_loggers_from_startup <- function(master_import, new_metadata, can_dummy_mode
     for (logger_id in partner_logger_ids) {
         logger_partner_logger_data <- partner_logger_data[partner_logger_data$logger_id == logger_id, ]
         for (i in seq_len(nrow(logger_partner_logger_data))) {
-            logger_partner_logger_data <- logger_partner_logger_data[i, ]
+            logger_partner_logger_data_i <- logger_partner_logger_data[i, ]
 
-            new_startup <- choose_startup_to_add(logger_partner_logger_data, all_startups, master_import, can_dummy_models)
+            new_startup <- choose_startup_to_add(logger_partner_logger_data_i, all_startups, master_import, can_dummy_models)
             if(!is.null(new_startup)){
                 new_loggers <- rbind(new_loggers, new_startup)
             }
