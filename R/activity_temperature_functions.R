@@ -19,10 +19,11 @@ load_temperature_data <- function(file_info) {
 #'
 #' This function processes temperature data from a Migrate logger file. It reads the file, extracts date-time and temperature information, performs error checking for data quality, and returns a cleaned data frame with standardized temperature values.
 #' @param filepath The full path to the Migrate logger file to be processed.
+#' @param fix_error A boolean indicating whether to attempt to fix known errors in the temperature data. Defaults to TRUE.
 #' @return A cleaned data frame with date-time, temperature, and standardized temperature information, or NULL if the file fails quality checks.
 #' @export
 #' @concept activity_db_prep
-handle_temperature_migrate <- function(filepath) {
+handle_temperature_migrate <- function(filepath, fix_error = TRUE) {
     file <- read.table(filepath, sep = "\t", header = FALSE, fill = TRUE, skip = 20)
     if (nrow(file) < 5) {
         log_warn(glue::glue("{basename(filepath)} has too few lines."))
@@ -30,7 +31,6 @@ handle_temperature_migrate <- function(filepath) {
     }
 
     header_result <- parse_migratetech_header(filepath)
-
 
     file_extension <- tools::file_ext(filepath)
     if (file_extension == "deg") {
@@ -41,6 +41,7 @@ handle_temperature_migrate <- function(filepath) {
         file$V5 <- NA
     } else {
         file <- file[, c(1, which(header_result$data_header_vector %in% c("wet min", "wet max", "wet mean", "num samples")))]
+
     }
     # date format
     if (substr(file$V1[1], 3, 3) == ".") {
@@ -75,10 +76,10 @@ handle_temperature_migrate <- function(filepath) {
 
     ## Error in temperature:
     # remove empty data rows from temperature
-    file <- file[!is.na(file$V4), ]
+    file <- file[!(is.na(file$V4) & is.na(file$V3) & is.na(file$V2)), ]
 
     # remove logger data that has only 0 values of temperature
-    if (max(file$V4) == 0) {
+    if (max(file$V4, na.rm = TRUE) == 0) {
         log_warn(glue::glue("{basename(filepath)} has only 0 values of temperature."))
         return(NULL)
     }
@@ -87,6 +88,90 @@ handle_temperature_migrate <- function(filepath) {
     if (min(diff_time) < 0 || max(diff_time) > 129600) {
         log_warn(glue::glue("{basename(filepath)} has time differences between rows that are negative or exceed 3 months."))
         return(NULL)
+    }
+
+    if (fix_error &&
+        any(file[, 5] >= 15) &&
+        header_result$firmware_version$numeric$major > 8 &&
+        header_result$firmware_version$numeric$major < 15 &&
+        header_result$software_version$numeric$major + (header_result$software_version$numeric$minor / 100) < 1.18) {
+        log_info("Fix bug in temperature recording")
+
+        min_temp <- file[, 2]
+        max_temp <- file[, 3]
+        n_samples <- file[, 5]
+        original_mean <- file[, 4]
+
+        fix_type <- NA
+
+        sample_indices <- which(n_samples > 15)
+        for (i in sample_indices) {
+            # default values
+            new_value <- NA
+            fix_type[i] <- "fail"
+
+            old_mean <- original_mean[i]
+
+            old_mean_q <- gmp::as.bigq(
+                as.character(round(old_mean * 1000)),
+                1000
+            )
+
+            min_temp_q <- gmp::as.bigq(
+                as.character(round(min_temp[i] * 1000)),
+                1000
+            )
+
+            n_unit_uint5 <- gmp::as.bigz(floor(n_samples[i])) %% 32
+
+            old_sum_q <- (
+                old_mean_q / gmp::as.bigq(0.125) +
+                    gmp::as.bigz(512)
+            ) * n_unit_uint5
+
+            old_sum <- gmp::as.bigz(
+                round(as.double(old_sum_q))
+            )
+
+            # Convert to binary
+            bit_str <- as.character(old_sum, b = 2)
+
+            # Locate bit 7 (0-indexed from right)
+            pos <- nchar(bit_str) - 7L
+
+            # Force bit 7 to zero
+            substr(bit_str, pos, pos) <- "0"
+
+            # Convert corrected binary back to integer
+            new_sum <- gmp::as.bigz(paste0("0b", bit_str))
+
+            # Decode corrected mean
+            new_mean_q <- (
+                new_sum / n_unit_uint5 -
+                    gmp::as.bigz(512)
+            ) * gmp::as.bigq(0.125)
+
+            new_mean <- as.double(new_mean_q)
+
+            if (min_temp[i] == max_temp[i]) {
+                new_value <- min_temp[i]
+                fix_type[i] <- "min"
+            } else if (original_mean[i] > max_temp[i]) {
+                new_value <- new_mean
+                fix_type[i] <- "shift"
+            } else if (new_mean_q < min_temp_q) {
+                new_value <- old_mean
+                fix_type[i] <- "original"
+            }
+
+            file[i, 4] <- new_value
+        }
+
+        fixes <- as.factor(fix_type[!is.na(fix_type)])
+        fixes_summary <- summary(fixes)
+
+        log_info(paste("Attempted to fix", length(fixes), "values"))
+        log_info(paste(paste0(names(fixes_summary), ":", fixes_summary), collapse = ", "))
     }
 
     file_final <- data.frame(
