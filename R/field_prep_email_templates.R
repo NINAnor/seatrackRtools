@@ -12,7 +12,7 @@
 #' @concept field_planning
 generate_fieldplan_templates <- function(
     field_plan_path = file.path(the$sea_track_folder, "Admin/Fieldplanning"),
-    field_year = c(as.numeric(format(Sys.Date(), "%Y")) + 1),
+    field_year = get_field_year() + 1,
     template_dir = file.path(the$sea_track_folder, "Admin", "Fieldplanning", paste0("Fieldplanning", field_year), "templates"),
     save_format = c("msg", "html"),
     technician_names = c("Julian Evans"),
@@ -303,7 +303,7 @@ generate_fieldplan_templates <- function(
         }
 
         if (arte_deployments) {
-            arte_delivery_string <- glue::glue("<li>Leach's storm petrel loggers have very small batteries. It is best to deploy them as soon as possible after we have started the loggers. <b>What is the latest date that would be possible for delivery of these loggers?</b></li>")
+            arte_delivery_string <- glue::glue("<li>Arctic tern loggers have very small batteries. It is best to deploy them as soon as possible after we have started the loggers. <b>What is the latest date that would be possible for delivery of these loggers?</b></li>")
         } else {
             arte_delivery_string <- ""
         }
@@ -368,7 +368,7 @@ generate_fieldplan_templates <- function(
 
         ")
         arte_string <- ifelse(arte_deployments, arte_responsible, "")
-        lsp_string <- ifelse(arte_deployments, lsp_responsible, "")
+        lsp_string <- ifelse(lsp_deployments, lsp_responsible, "")
         gps_gsm_string <- ifelse(has_gps_gsm, gps_gsm_responsible, "")
         cc_string <- ifelse(arte_deployments | has_gps_gsm, glue::glue(" cc {paste(unique(c(arte_string, lsp_string, gps_gsm_string)), collapse = ' ')}"), "")
 
