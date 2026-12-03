@@ -18,6 +18,12 @@ params:
 title: "`r paste(params$request_name, 'README', params$creation_date)`"
 ---
 
+```{css, echo=FALSE}
+.data-summary-table {
+  font-size: small;
+}
+```
+
 ```{r, setup , echo = FALSE, message = FALSE, warning = FALSE}
 data_dir <- file.path(params$data_dir, "data") # to use in the rest of the examples
 
@@ -51,7 +57,7 @@ file_list <- c()
 if (length(params$additional_files) > 0) {
   for (additional_file in params$additional_files) {
     filename <- basename(additional_file$path)
-    file_list <- c(file_list, '| -- {{additional_file$description}} (<span style="color: #ABB2B9;">{{filename}}</span>)')
+    file_list <- c(file_list, knitr::knit_expand(text = '| -- {{additional_file$description}} (<span style="color: #ABB2B9;">{{filename}}</span>)'))
   }
 }
 file_list <- c(file_list, "| -- data")
@@ -149,17 +155,8 @@ knitr::include_graphics(image_path)
 | -- This readme (<span style="color: #ABB2B9;">`r paste0("README_", params$request_name, "_", params$creation_date, ".html")`</span>)
 `r knitr::knit(text = file_list)`
 |
-| **Time range**
-`r knitr::knit(text = time_span)`
-|
-| **Species**: 
-`r knitr::knit(text = species_list)`
-| 
-| **Colonies**: 
-`r knitr::knit(text = colony_list)`
-|
-| **Data responsible**:
-`r knitr::kable(params$data_responsible, col.names = c("Colony", "Species", "Year", "Responsible persons"))`
+| **Data summary**:
+`r knitr::kable(params$data_responsible, col.names = c("Colony", "Species", "Years", "Responsible persons"), table.attr = "class='data-summary-table table table-condensed'", format= "html")`
 | ___________________________________________________________________________________________________
 ## Data use disclaimer
 | ___________________________________________________________________________________________________

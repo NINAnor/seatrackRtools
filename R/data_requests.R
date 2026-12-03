@@ -242,6 +242,30 @@ export_data_package <- function(data_request_result = NULL, all_data = NULL, req
     additional_files <- additional_files[!sapply(additional_files, is.null)]
 
 
+    new_data_responsible <- data.frame()
+    for (location in unique(data_responsible$location)) {
+        location_rows <- data_responsible[data_responsible$location == location, ]
+        for (species in unique(location_rows$species)) {
+            species_rows <- location_rows[location_rows$species == species, ]
+            species_rows$range_id <- 1
+            range_id_i <- 1
+            if (nrow(species_rows) > 1) {
+                for (i in 2:nrow(species_rows)) {
+                    if (species_rows$people_string[i] != species_rows$people_string[i - 1]) {
+                        range_id_i <- range_id_i + 1
+                    }
+                    species_rows$range_id[i] <- range_id_i
+                }
+            }
+            new_data_responsible <- rbind(new_data_responsible, species_rows)
+        }
+    }
+    data_responsible <- dplyr::group_by(new_data_responsible, location, species, people_string, range_id) %>%
+        dplyr::summarise(start_year = min(year), years = paste(min(year), "-", max(year))) %>%
+        group_by(location, species) %>%
+        dplyr::arrange(start_year, .by_group = TRUE) %>%
+        dplyr::select(location, species, years, people_string)
+
     # render markdown template to the temp dir
     create_readme(
         request_name = request_name,
@@ -624,7 +648,6 @@ get_irma_from_onedrive <- function(
             data_responsible = stringr::str_flatten(full_name, collapse = "_")
         )
     db_info <- left_join(db_info, db_data_responsible, by = dplyr::join_by(id == status_id))
-
 
     db_deployments <- dplyr::left_join(db_deployments, db_info, dplyr::join_by("status_id"), suffix = c("", ".status"))
     db_deployments <- dplyr::mutate(db_deployments,
