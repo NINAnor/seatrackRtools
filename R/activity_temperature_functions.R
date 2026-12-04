@@ -92,8 +92,8 @@ handle_temperature_migrate <- function(filepath, fix_error = TRUE) {
 
     if (fix_error &&
         any(file[, 5] >= 15) &&
-        header_result$firmware_version$numeric$major > 8 &&
-        header_result$firmware_version$numeric$major < 15 &&
+        header_result$firmware_version$numeric$major >= 8 &&
+        header_result$firmware_version$numeric$major <= 14 &&
         header_result$software_version$numeric$major + (header_result$software_version$numeric$minor / 100) < 1.18) {
         log_info("Fix bug in temperature recording")
 
